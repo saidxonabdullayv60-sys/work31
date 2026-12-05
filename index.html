@@ -1,0 +1,661 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>PC Building Simulator · 2D</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+            user-select: none;
+        }
+
+        body {
+            background: #0b0d10;
+            min-height: 100vh;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            font-family: 'Segoe UI', 'Inter', system-ui, -apple-system, sans-serif;
+            padding: 16px;
+        }
+
+        .game-wrapper {
+            background: #12161c;
+            border-radius: 36px;
+            box-shadow: 0 20px 40px rgba(0, 0, 0, 0.8), 0 0 0 2px #2a2f3a inset;
+            padding: 24px;
+        }
+
+        .game-container {
+            position: relative;
+            width: 1100px;
+            max-width: 100%;
+            aspect-ratio: 16 / 10;
+            border-radius: 24px;
+            overflow: hidden;
+            box-shadow: 0 10px 30px rgba(0, 0, 0, 0.9), 0 0 0 1px #3d4452;
+        }
+
+        canvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+            background: #1a1e26;
+            cursor: grab;
+        }
+
+        canvas:active {
+            cursor: grabbing;
+        }
+
+        .ui-overlay {
+            position: absolute;
+            inset: 0;
+            pointer-events: none;
+            display: flex;
+            flex-direction: column;
+            justify-content: space-between;
+            padding: 20px;
+        }
+
+        .top-bar {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            background: rgba(14, 18, 24, 0.75);
+            backdrop-filter: blur(12px);
+            -webkit-backdrop-filter: blur(12px);
+            padding: 12px 24px;
+            border-radius: 60px;
+            border: 1px solid rgba(110, 130, 160, 0.25);
+            box-shadow: 0 8px 24px rgba(0, 0, 0, 0.6);
+            pointer-events: auto;
+            width: fit-content;
+            min-width: 340px;
+            margin: 0 auto;
+        }
+
+        .status-badge {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            color: #b8c7e0;
+            font-weight: 500;
+            font-size: 0.95rem;
+            letter-spacing: 0.3px;
+        }
+
+        .dot {
+            width: 10px;
+            height: 10px;
+            border-radius: 50%;
+            background: #3a9bdc;
+            box-shadow: 0 0 12px #3a9bdc;
+            transition: all 0.2s;
+        }
+
+        .dot.success {
+            background: #4cd964;
+            box-shadow: 0 0 14px #4cd964;
+        }
+
+        .dot.warn {
+            background: #ffb347;
+            box-shadow: 0 0 14px #ffb347;
+        }
+
+        .bottom-bar {
+            display: flex;
+            justify-content: center;
+            gap: 12px;
+            pointer-events: auto;
+            margin-top: auto;
+        }
+
+        .btn {
+            background: rgba(28, 34, 44, 0.85);
+            border: 1px solid #3e4759;
+            color: #e0e7f2;
+            padding: 10px 24px;
+            border-radius: 40px;
+            font-weight: 600;
+            font-size: 0.9rem;
+            letter-spacing: 0.3px;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            cursor: pointer;
+            transition: all 0.15s;
+            box-shadow: 0 4px 10px rgba(0, 0, 0, 0.4);
+            backdrop-filter: blur(8px);
+            -webkit-backdrop-filter: blur(8px);
+        }
+
+        .btn:hover {
+            background: #2e3746;
+            border-color: #5f7a9c;
+            color: white;
+            transform: translateY(-1px);
+        }
+
+        .btn:active {
+            transform: translateY(1px);
+        }
+
+        .build-progress {
+            display: flex;
+            gap: 6px;
+            align-items: center;
+            margin-left: 16px;
+        }
+
+        .pip {
+            width: 8px;
+            height: 8px;
+            border-radius: 50%;
+            background: #2a313e;
+            transition: background 0.15s;
+        }
+
+        .pip.filled {
+            background: #4aa8ff;
+            box-shadow: 0 0 10px #4aa8ff;
+        }
+    </style>
+</head>
+<body>
+    <div class="game-wrapper">
+        <div class="game-container">
+            <canvas id="gameCanvas" width="1100" height="688"></canvas>
+
+            <div class="ui-overlay">
+                <div class="top-bar">
+                    <div class="status-badge">
+                        <span class="dot" id="statusDot"></span>
+                        <span id="statusText">Motherboard required</span>
+                    </div>
+                    <div class="build-progress" id="pipContainer">
+                        <div class="pip" data-part="mb"></div>
+                        <div class="pip" data-part="cpu"></div>
+                        <div class="pip" data-part="ram"></div>
+                        <div class="pip" data-part="gpu"></div>
+                    </div>
+                </div>
+
+                <div class="bottom-bar">
+                    <button class="btn" id="resetBtn">
+                        <span>⟳</span> Reset Build
+                    </button>
+                    <button class="btn" id="autoBuildBtn">
+                        <span>⚡</span> Auto-Build
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        (function() {
+            const canvas = document.getElementById('gameCanvas');
+            const ctx = canvas.getContext('2d');
+
+            const CW = 1100, CH = 688;
+
+            let components = [];
+            let selectedComponent = null;
+            let dragOffset = { x: 0, y: 0 };
+            let mouseX = 0, mouseY = 0;
+            let isDragging = false;
+
+            let flags = {
+                mbInstalled: false,
+                cpuInstalled: false,
+                ramInstalled: false,
+                gpuInstalled: false
+            };
+
+            const statusDot = document.getElementById('statusDot');
+            const statusText = document.getElementById('statusText');
+            const pips = {
+                mb: document.querySelector('.pip[data-part="mb"]'),
+                cpu: document.querySelector('.pip[data-part="cpu"]'),
+                ram: document.querySelector('.pip[data-part="ram"]'),
+                gpu: document.querySelector('.pip[data-part="gpu"]')
+            };
+
+            const MB_SLOT = { id: 'mbSlot', type: 'mb', x: 330, y: 200, w: 420, h: 300 };
+            const CPU_SLOT = { id: 'cpuSlot', type: 'cpu', x: 370, y: 235, w: 120, h: 100 };
+            const RAM_SLOT = { id: 'ramSlot', type: 'ram', x: 540, y: 235, w: 140, h: 60 };
+            const GPU_SLOT = { id: 'gpuSlot', type: 'gpu', x: 520, y: 365, w: 180, h: 80 };
+
+            let slotDefinitions = [
+                { id: 'mbSlot', type: 'mb', x: MB_SLOT.x, y: MB_SLOT.y, w: MB_SLOT.w, h: MB_SLOT.h, occupied: null },
+                { id: 'cpuSlot', type: 'cpu', x: CPU_SLOT.x, y: CPU_SLOT.y, w: CPU_SLOT.w, h: CPU_SLOT.h, occupied: null },
+                { id: 'ramSlot', type: 'ram', x: RAM_SLOT.x, y: RAM_SLOT.y, w: RAM_SLOT.w, h: RAM_SLOT.h, occupied: null },
+                { id: 'gpuSlot', type: 'gpu', x: GPU_SLOT.x, y: GPU_SLOT.y, w: GPU_SLOT.w, h: GPU_SLOT.h, occupied: null }
+            ];
+
+            function roundRect(ctx, x, y, w, h, r, fill, stroke, lineWidth = 2) {
+                ctx.beginPath();
+                ctx.moveTo(x + r, y);
+                ctx.lineTo(x + w - r, y);
+                ctx.quadraticCurveTo(x + w, y, x + w, y + r);
+                ctx.lineTo(x + w, y + h - r);
+                ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+                ctx.lineTo(x + r, y + h);
+                ctx.quadraticCurveTo(x, y + h, x, y + h - r);
+                ctx.lineTo(x, y + r);
+                ctx.quadraticCurveTo(x, y, x + r, y);
+                ctx.closePath();
+                if (fill) {
+                    ctx.fillStyle = fill;
+                    ctx.fill();
+                }
+                if (stroke) {
+                    ctx.strokeStyle = stroke;
+                    ctx.lineWidth = lineWidth;
+                    ctx.stroke();
+                }
+            }
+
+            function drawComponent(ctx, comp) {
+                const { x, y, w, h, type, isDragged } = comp;
+                ctx.save();
+
+                if (isDragged) {
+                    ctx.shadowColor = '#4aa8ff';
+                    ctx.shadowBlur = 24;
+                } else {
+                    ctx.shadowColor = 'rgba(0,0,0,0.8)';
+                    ctx.shadowBlur = 10;
+                    ctx.shadowOffsetY = 4;
+                }
+
+                if (type === 'mb') {
+                    roundRect(ctx, x, y, w, h, 12, '#1a232e', '#3d4b5e', 2.5);
+                    ctx.save();
+                    ctx.shadowBlur = 0;
+                    ctx.strokeStyle = '#2f4053';
+                    ctx.lineWidth = 1.5;
+                    for (let i = 0; i < 12; i++) {
+                        const ly = y + 30 + i * 20;
+                        if (ly > y + h - 20) break;
+                        ctx.beginPath();
+                        ctx.moveTo(x + 20, ly);
+                        ctx.lineTo(x + w - 20, ly);
+                        ctx.stroke();
+                    }
+                    ctx.fillStyle = '#11171f';
+                    for (let i = 0; i < 4; i++) {
+                        const hx = x + 30 + (i % 2) * (w - 60);
+                        const hy = y + 30 + Math.floor(i / 2) * (h - 60);
+                        ctx.beginPath();
+                        ctx.arc(hx, hy, 5, 0, Math.PI * 2);
+                        ctx.fill();
+                    }
+                    ctx.fillStyle = '#1e2a36';
+                    ctx.fillRect(x + w - 70, y + 10, 55, 80);
+                    ctx.restore();
+
+                    ctx.font = 'bold 14px "Segoe UI", monospace';
+                    ctx.fillStyle = '#8da3c0';
+                    ctx.shadowBlur = 6;
+                    ctx.shadowColor = '#000';
+                    ctx.fillText('MOTHERBOARD', x + 20, y + h - 20);
+                } else if (type === 'cpu') {
+                    roundRect(ctx, x, y, w, h, 10, '#232e3c', '#566f8c', 2);
+                    roundRect(ctx, x + 20, y + 18, w - 40, h - 36, 6, '#2f3e52', '#7e9bc0', 2);
+                    ctx.font = 'bold 16px "Segoe UI", sans-serif';
+                    ctx.fillStyle = '#8fb5e5';
+                    ctx.shadowBlur = 8;
+                    ctx.shadowColor = '#0a1a2a';
+                    ctx.fillText('CPU', x + w / 2 - 18, y + h / 2 + 6);
+                    ctx.fillStyle = '#a7bcd9';
+                    ctx.shadowBlur = 0;
+                    for (let i = 0; i < 6; i++) {
+                        ctx.fillRect(x + 10 + i * 18, y - 3, 8, 5);
+                        ctx.fillRect(x + 10 + i * 18, y + h - 2, 8, 5);
+                    }
+                } else if (type === 'ram') {
+                    roundRect(ctx, x, y, w, h, 8, '#1e2a38', '#4f6b8a', 2);
+                    roundRect(ctx, x + 8, y + 6, w - 16, h - 12, 6, '#2c3e55', '#6f92b8', 1.5);
+                    ctx.fillStyle = '#4aa8ff';
+                    ctx.shadowColor = '#4aa8ff';
+                    ctx.shadowBlur = 16;
+                    ctx.fillRect(x + 15, y + h - 14, w - 30, 6);
+                    ctx.shadowBlur = 0;
+                    ctx.font = 'bold 12px "Segoe UI", monospace';
+                    ctx.fillStyle = '#bfd6f0';
+                    ctx.fillText('RAM', x + 20, y + 26);
+                } else if (type === 'gpu') {
+                    roundRect(ctx, x, y, w, h, 10, '#1a212b', '#5f7a9c', 2.5);
+                    for (let i = 0; i < 2; i++) {
+                        const fx = x + 30 + i * 75;
+                        const fy = y + h / 2 + 4;
+                        ctx.beginPath();
+                        ctx.arc(fx, fy, 20, 0, Math.PI * 2);
+                        ctx.fillStyle = '#0e131b';
+                        ctx.shadowBlur = 10;
+                        ctx.shadowColor = '#000';
+                        ctx.fill();
+                        ctx.strokeStyle = '#3d556b';
+                        ctx.lineWidth = 2;
+                        ctx.stroke();
+
+                        ctx.save();
+                        ctx.translate(fx, fy);
+                        for (let a = 0; a < 6; a++) {
+                            ctx.rotate(Math.PI / 3);
+                            ctx.beginPath();
+                            ctx.moveTo(0, -3);
+                            ctx.lineTo(12, -8);
+                            ctx.lineTo(12, 8);
+                            ctx.lineTo(0, 3);
+                            ctx.fillStyle = '#2e4058';
+                            ctx.fill();
+                        }
+                        ctx.restore();
+                    }
+                    ctx.fillStyle = '#ff4d6d';
+                    ctx.shadowColor = '#ff4d6d';
+                    ctx.shadowBlur = 20;
+                    ctx.fillRect(x + 20, y + 8, w - 40, 5);
+                    ctx.shadowBlur = 0;
+                    ctx.font = 'bold 13px "Segoe UI", monospace';
+                    ctx.fillStyle = '#b8d0f0';
+                    ctx.fillText('GPU', x + 22, y + 26);
+                }
+
+                ctx.restore();
+            }
+
+            function drawBackground() {
+                ctx.fillStyle = '#12171f';
+                ctx.fillRect(0, 0, CW, CH);
+
+                const grad = ctx.createRadialGradient(550, 300, 100, 550, 300, 800);
+                grad.addColorStop(0, '#1b212b');
+                grad.addColorStop(1, '#0b0e13');
+                ctx.fillStyle = grad;
+                ctx.fillRect(0, 0, CW, CH);
+
+                const caseX = 260, caseY = 120, caseW = 560, caseH = 460;
+
+                ctx.save();
+                ctx.shadowColor = '#000000';
+                ctx.shadowBlur = 40;
+                ctx.shadowOffsetY = 10;
+                roundRect(ctx, caseX - 6, caseY - 6, caseW + 12, caseH + 12, 28, '#1c222d', '#3b4a5e', 4);
+                ctx.restore();
+
+                ctx.save();
+                ctx.shadowBlur = 20;
+                ctx.shadowColor = '#000000';
+                roundRect(ctx, caseX, caseY, caseW, caseH, 24, 'rgba(22, 30, 42, 0.55)', '#5c7290', 2.5);
+                ctx.globalAlpha = 0.08;
+                ctx.fillStyle = '#ffffff';
+                roundRect(ctx, caseX + 20, caseY + 20, caseW - 40, 40, 20, null, null);
+                ctx.fill();
+                ctx.globalAlpha = 1.0;
+                ctx.restore();
+
+                ctx.fillStyle = '#161b23';
+                ctx.shadowBlur = 10;
+                ctx.shadowColor = '#000';
+                ctx.fillRect(caseX + 40, caseY + caseH - 6, 40, 12);
+                ctx.fillRect(caseX + caseW - 80, caseY + caseH - 6, 40, 12);
+                ctx.shadowBlur = 0;
+
+                ctx.font = '12px "Segoe UI", monospace';
+                ctx.fillStyle = '#3d4e65';
+                ctx.fillText('TEMPERED GLASS', caseX + caseW - 160, caseY + caseH - 18);
+            }
+
+            function drawSlots() {
+                slotDefinitions.forEach(slot => {
+                    if (slot.occupied) return;
+                    if (slot.type !== 'mb' && !flags.mbInstalled) return;
+
+                    ctx.save();
+                    ctx.strokeStyle = slot.type === 'mb' ? '#4a6b8a' : '#3f6e9c';
+                    ctx.lineWidth = 2.5;
+                    ctx.setLineDash([8, 10]);
+                    ctx.shadowBlur = 18;
+                    ctx.shadowColor = '#2a6b9c';
+                    roundRect(ctx, slot.x, slot.y, slot.w, slot.h, 12, null, ctx.strokeStyle, 2.5);
+                    ctx.setLineDash([]);
+                    ctx.shadowBlur = 0;
+
+                    ctx.font = 'bold 12px "Segoe UI", monospace';
+                    ctx.fillStyle = '#7599be';
+                    ctx.fillText(slot.type.toUpperCase() + ' SLOT', slot.x + 10, slot.y + 22);
+                    ctx.restore();
+                });
+            }
+
+            function initComponents() {
+                components = [
+                    {
+                        id: 'mb1',
+                        type: 'mb',
+                        label: 'Motherboard',
+                        x: 35, y: 150, w: 180, h: 140,
+                        slotId: 'mbSlot',
+                        isDragged: false,
+                        isPlaced: false
+                    },
+                    {
+                        id: 'cpu1',
+                        type: 'cpu',
+                        label: 'CPU',
+                        x: 70, y: 330, w: 110, h: 90,
+                        slotId: 'cpuSlot',
+                        isDragged: false,
+                        isPlaced: false
+                    },
+                    {
+                        id: 'ram1',
+                        type: 'ram',
+                        label: 'RAM',
+                        x: 60, y: 455, w: 130, h: 45,
+                        slotId: 'ramSlot',
+                        isDragged: false,
+                        isPlaced: false
+                    },
+                    {
+                        id: 'gpu1',
+                        type: 'gpu',
+                        label: 'GPU',
+                        x: 45, y: 530, w: 160, h: 70,
+                        slotId: 'gpuSlot',
+                        isDragged: false,
+                        isPlaced: false
+                    }
+                ];
+            }
+
+            function resetBuild() {
+                flags = { mbInstalled: false, cpuInstalled: false, ramInstalled: false, gpuInstalled: false };
+                slotDefinitions.forEach(s => s.occupied = null);
+                initComponents();
+                updateUI();
+            }
+
+            function canDragComponent(comp) {
+                if (comp.isPlaced) return false;
+                if (comp.type === 'mb') return true;
+                return flags.mbInstalled;
+            }
+
+            function trySnapComponent(comp) {
+                const targetSlot = slotDefinitions.find(s => s.type === comp.type && !s.occupied);
+                if (!targetSlot) return false;
+
+                const compCenterX = comp.x + comp.w / 2;
+                const compCenterY = comp.y + comp.h / 2;
+                const slotCenterX = targetSlot.x + targetSlot.w / 2;
+                const slotCenterY = targetSlot.y + targetSlot.h / 2;
+                const dist = Math.hypot(compCenterX - slotCenterX, compCenterY - slotCenterY);
+
+                if (dist < 130) {
+                    if (comp.type === 'mb') {
+                        comp.x = targetSlot.x;
+                        comp.y = targetSlot.y;
+                        comp.w = targetSlot.w;
+                        comp.h = targetSlot.h;
+                    } else {
+                        comp.x = targetSlot.x + (targetSlot.w - comp.w) / 2;
+                        comp.y = targetSlot.y + (targetSlot.h - comp.h) / 2;
+                    }
+
+                    comp.isPlaced = true;
+                    targetSlot.occupied = comp.id;
+
+                    if (comp.type === 'mb') flags.mbInstalled = true;
+                    if (comp.type === 'cpu') flags.cpuInstalled = true;
+                    if (comp.type === 'ram') flags.ramInstalled = true;
+                    if (comp.type === 'gpu') flags.gpuInstalled = true;
+
+                    updateUI();
+                    return true;
+                }
+                return false;
+            }
+
+            function updateUI() {
+                if (!flags.mbInstalled) {
+                    statusDot.className = 'dot warn';
+                    statusText.textContent = 'Motherboard required';
+                } else if (!flags.cpuInstalled || !flags.ramInstalled) {
+                    statusDot.className = 'dot';
+                    statusText.textContent = 'CPU & RAM needed';
+                } else if (!flags.gpuInstalled) {
+                    statusDot.className = 'dot success';
+                    statusText.textContent = 'Almost there! Add GPU';
+                } else {
+                    statusDot.className = 'dot success';
+                    statusText.textContent = '✓ Build Complete!';
+                }
+
+                pips.mb.classList.toggle('filled', flags.mbInstalled);
+                pips.cpu.classList.toggle('filled', flags.cpuInstalled);
+                pips.ram.classList.toggle('filled', flags.ramInstalled);
+                pips.gpu.classList.toggle('filled', flags.gpuInstalled);
+            }
+
+            function getMousePos(e) {
+                const rect = canvas.getBoundingClientRect();
+                const scaleX = canvas.width / rect.width;
+                const scaleY = canvas.height / rect.height;
+                return {
+                    x: (e.clientX - rect.left) * scaleX,
+                    y: (e.clientY - rect.top) * scaleY
+                };
+            }
+
+            function onMouseDown(e) {
+                const pos = getMousePos(e);
+                mouseX = pos.x;
+                mouseY = pos.y;
+
+                for (let i = components.length - 1; i >= 0; i--) {
+                    const comp = components[i];
+                    if (!canDragComponent(comp)) continue;
+
+                    if (
+                        mouseX >= comp.x && mouseX <= comp.x + comp.w &&
+                        mouseY >= comp.y && mouseY <= comp.y + comp.h
+                    ) {
+                        selectedComponent = comp;
+                        dragOffset.x = mouseX - comp.x;
+                        dragOffset.y = mouseY - comp.y;
+                        isDragging = true;
+                        comp.isDragged = true;
+
+                        components = components.filter(c => c !== comp);
+                        components.push(comp);
+                        break;
+                    }
+                }
+            }
+
+            function onMouseMove(e) {
+                const pos = getMousePos(e);
+                mouseX = pos.x;
+                mouseY = pos.y;
+
+                if (isDragging && selectedComponent) {
+                    selectedComponent.x = mouseX - dragOffset.x;
+                    selectedComponent.y = mouseY - dragOffset.y;
+
+                    selectedComponent.x = Math.max(5, Math.min(CW - selectedComponent.w - 5, selectedComponent.x));
+                    selectedComponent.y = Math.max(5, Math.min(CH - selectedComponent.h - 5, selectedComponent.y));
+                }
+            }
+
+            function onMouseUp() {
+                if (isDragging && selectedComponent) {
+                    selectedComponent.isDragged = false;
+                    trySnapComponent(selectedComponent);
+                    selectedComponent = null;
+                    isDragging = false;
+                }
+            }
+
+            function autoBuild() {
+                const order = ['mb', 'cpu', 'ram', 'gpu'];
+                order.forEach(type => {
+                    const comp = components.find(c => c.type === type);
+                    const slot = slotDefinitions.find(s => s.type === type);
+                    if (comp && slot && !comp.isPlaced) {
+                        if (type === 'mb') {
+                            comp.x = slot.x;
+                            comp.y = slot.y;
+                            comp.w = slot.w;
+                            comp.h = slot.h;
+                        } else {
+                            comp.x = slot.x + (slot.w - comp.w) / 2;
+                            comp.y = slot.y + (slot.h - comp.h) / 2;
+                        }
+                        comp.isPlaced = true;
+                        slot.occupied = comp.id;
+                        if (type === 'mb') flags.mbInstalled = true;
+                        if (type === 'cpu') flags.cpuInstalled = true;
+                        if (type === 'ram') flags.ramInstalled = true;
+                        if (type === 'gpu') flags.gpuInstalled = true;
+                    }
+                });
+                updateUI();
+            }
+
+            function render() {
+                ctx.clearRect(0, 0, CW, CH);
+                drawBackground();
+                drawSlots();
+
+                const unplaced = components.filter(c => !c.isPlaced);
+                const placed = components.filter(c => c.isPlaced);
+
+                unplaced.forEach(comp => drawComponent(ctx, comp));
+                placed.forEach(comp => drawComponent(ctx, comp));
+
+                requestAnimationFrame(render);
+            }
+
+            canvas.addEventListener('mousedown', onMouseDown);
+            window.addEventListener('mousemove', onMouseMove);
+            window.addEventListener('mouseup', onMouseUp);
+
+            document.getElementById('resetBtn').addEventListener('click', resetBuild);
+            document.getElementById('autoBuildBtn').addEventListener('click', autoBuild);
+
+            initComponents();
+            updateUI();
+            render();
+        })();
+    </script>
+</body>
+</html>
